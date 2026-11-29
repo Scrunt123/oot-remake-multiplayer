@@ -374,3 +374,92 @@ def test_30_characters_swap(pair):
         except Exception as e:
             pair.notes.append("characters way back: %s" % e)
     done(pair)
+
+
+# rc5 additions (B #190 09:54: "rc5 tour must include ... Mods tab Full shuffle preset, a boss copy on the non-owner,
+# hit flash on an enemy copy"; Navi halo per player = test_05: A keeps the default glow, B wears Dark).
+# Mods tab: the - menu opens on Map (test_chartab.to_customize); co-op's tabs sit right of Map in the order Multiplayer,
+# Lobby, Mods (hookshot/src/coop_pause_tab.h:73-76 kMinusTabNames), and L / R change the tab (docs/hookshot.md "Their
+# page"), so R x3 from Map is the Mods tab, its page = its list (CoopModsTab::View). The bridge has no Mods page word
+# (coop_testinput.h kMenuPages) and the Randomizer -> Settings -> preset rows' places are not cited: the preset pick
+# itself is NOT SHOWN, the tab's list (Randomizer among the mods) is.
+@tour(300)
+def test_34_mods_tab(pair):
+    """Mods tab (rows 346, rando-preset-0121): the - menu's Mods tab page with its list, on each game"""
+    with pair.setup():
+        shut_menus(pair)
+        need_child_in_play(pair)
+    try:
+        for x in ("A", "B"):
+            pair.press(x, ["MINUS"])
+            pair.step_both(CS_WAIT)
+            for _ in range(3):
+                pair.press(x, ["R"])
+                pair.step_both(CS_WAIT)
+        snap(pair, 34, "mods-tab")
+    finally:
+        for x in ("A", "B"):
+            try:
+                pair.press(x, ["MINUS"])
+                pair.step_both(180)
+                pair.until("%s back in play after the - menu" % x, lambda: pair.in_play(pair.state(x)), max_frames=600)
+            except Exception as e:                                   # (the next test's set-up shuts menus again)
+                pair.notes.append("%s: - menu not shut: %s" % (x, e))
+    done(pair)
+
+
+# Boss copy + hit flash (rows 347 boss-smooth, 349 hit-fx). GohmaStage's own start (coop_start_points.inc:48) through
+# test_boss_shots.warp_in (arrive_in_event) + fight_ready (the intro over, play UI up on both). The owner is the game
+# whose log says 'native boss sync on (..., ours)', the other 'a copy' (boss_lines.sync_re; a default-boot log line,
+# boss_lines.py:6-7). Hits: the bridge's `hit NAME N` (docs/playtest.md:472, coop_objects.cpp 'test hit'): N life
+# through the game's own Life step. Whether that step also sets the model's red damage colour (+0x20, the flash
+# hit-fx-349 sends) is NOT cited: a shot with no red on either game is 'NOT SHOWN (bridge hit)', not a game BUG.
+from test_boss_shots import fight_ready, warp_in   # noqa: E402
+import boss_lines as BL                            # noqa: E402
+
+GOHMA_STAGE, GOHMA = "GohmaStage", "Enemy_DungeonBoss_Gohma"   # coop_start_points.inc:48; test_boss_away.GOHMA
+RC5 = "BT_RC5_TOUR=1"                                           # (the rc5 tour's extra switch)
+FLASH_AT = (2, 6, 12)                                           # frames after a hit: the flash's few frames (shots only)
+
+
+def owner_of(pair, boss, pos):
+    got = {x: ("ours" if pair.log[x].find(BL.sync_re(boss, "ours"), pos=pos[x]) else
+               "a copy" if pair.log[x].find(BL.sync_re(boss, "a copy"), pos=pos[x]) else None) for x in ("A", "B")}
+    pair.notes.append("%s roles: %s" % (boss, got))
+    return next((x for x, r in got.items() if r == "ours"), None)
+
+
+@pytest.mark.needs_env(RC5)        # (rc5 only: rows 347/349 are not in rc4 48acee027)
+@tour(900)
+def test_35_boss_copy_hit_flash(pair):
+    """Gohma: the boss copy on the non-owner's game, then the owner's and the copy's hit (red flash) on both games"""
+    with pair.setup():
+        shut_menus(pair)
+        need_child_in_play(pair)
+    pos = {x: pair.log[x].mark() for x in ("A", "B")}
+    try:
+        warp_in(pair, GOHMA_STAGE)
+        fight_ready(pair, GOHMA_STAGE)
+        pair.step_both(60)
+        owner = owner_of(pair, GOHMA, pos) or "A"                  # (no line: A, noted; its role line is in the notes)
+        copy = "B" if owner == "A" else "A"
+        snap(pair, 35, "boss-copy-gohma")
+        n = 36
+        for who in (owner, copy):
+            pair.act(who, "hit %s 1" % GOHMA)
+            done_f = 0
+            for f in FLASH_AT:
+                pair.step_both(f - done_f)
+                done_f = f
+                snap(pair, n, "boss-hit-by-%s-%df" % (ROLE[who], f))
+                n += 1
+            pair.step_both(90)
+        for x in ("A", "B"):
+            ln = pair.log[x].find(r"coop: test hit %s" % GOHMA, pos=pos[x])
+            pair.notes.append("%s: %s" % (x, ln or "no 'coop: test hit %s' line" % GOHMA))
+    finally:
+        try:
+            pair.warp_both(BACK_TO)
+        except Exception as e:                                        # (the lane's recovery warps back anyway)
+            pair.notes.append("warp back: %s" % e)
+    done(pair)
