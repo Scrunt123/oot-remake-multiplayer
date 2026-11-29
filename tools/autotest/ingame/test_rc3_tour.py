@@ -21,7 +21,8 @@ test_map_icons), the party HUD (test_party_hud), the - menu's co-op tabs (test_m
 
 Not in this tour (no bridge set-up cited for the default Kakariko boot; the report lists them as NOT SHOWN): voice
 "♪" / mute "×" (needs a mic), Let in (needs a join request), in-game Host a game -> Hosting view (needs the
---host-in-game boot), split-screen local co-op (its own launcher), stunned enemies, fairy magic, PvP hits, bomb share,
+--host-in-game boot), split-screen local co-op (its own launcher), the Players page (F6 is read by
+KeyDown polling, coop_hookshot.cpp:2022, not hos_coop_key: the bridge `key F6` never reaches it, rc3 run), stunned enemies, fairy magic, PvP hits, bomb share,
 Epona.
 """
 import json
@@ -38,6 +39,7 @@ from test_map_icons import CLOSE_WAIT, ENTRANCE as DEKU_ENTRANCE, MAP_FLAG, OPEN
 from test_menu_pages import MINUS_OPEN_FRAMES, close_menu, open_page, page_shown
 from test_rows import face_each_other, need_child_in_play, place_in_front
 from test_typing_blink import SHOW_FRAMES, open_box, type_text
+import pair as P
 from test_vest_link import YELLOW                   # 0xFFD000: test_vest_link's vest yellow
 from test_puppet_lift_carry import BACK_TO         # "KakarikoVillage_Child": the lane's boot map (test_smoke.WARP_TO)
 
@@ -56,7 +58,6 @@ FORM_LIVE = r"coop: enemy form: CoopForm_Stalchild is live"     # coop_enemy_for
 FORM_WAIT = 300
 CHAT_IN = 60          # frames after B's `act chat` (queued, docs/playtest.md act) for A's talk window to open
 HISTORY_KEY = "H"     # coop_hookshot.cpp:1449 HistoryKey (default 'H')
-PLAYERS_KEY = "F6"    # coop_menu_tabs_rule.h:39 F6 (Players): the - menu's Players view in free play
 SETTLE = 30           # frames after a look / wear before the shot (test_look.py SETTLE)
 LOOK_SETTLE = 120     # frames for a look part to reach the other game (test_hair_link waits by log; a shot only here)
 
@@ -104,6 +105,15 @@ def facing(pair):
     need_child_in_play(pair)
     home_b(pair)
     face_each_other(pair)
+
+
+def back_to(pair, x, other):
+    """x turns its back to `other` ('face X Z' at the point mirrored through x: test_rows.place_in_front's face line),
+    so other's camera behind its own Link sees x's back (rc3 06/07: facing each other hid B's shield)."""
+    s, o = pair.state(x), pair.state(other)
+    (px, py, pz), (ox, _, oz) = s["pos"], o["pos"]
+    pair.act(x, "face %.2f %.2f" % (2 * px - ox, 2 * pz - oz))
+    pair.step_both(10)
 
 
 def look(pair, x, key, value):
@@ -178,6 +188,7 @@ def test_06_shields(pair):
         was = (pair.state("B").get("equips") or {}).get("shield") or "none"   # (put back after: later tests' look)
         for sh in ("Weapon_Shield_Hylian", "Weapon_Shield_Deku"):     # scenarios gear-parts.A.txt:11, gear-shield-lost.A.txt:30
             pair.give("B", sh)
+        back_to(pair, "B", "A")
     for n, sh in ((6, "Weapon_Shield_Hylian"), (7, "Weapon_Shield_Deku")):
         pair.act("B", "wear shield %s" % sh)
         pair.step_both(SETTLE)                                        # docs/testing.md:428: dress after a wear and ~30 ticks
@@ -213,6 +224,8 @@ def test_10_enemy_form_stalchild(pair):
     with pair.setup():
         facing(pair)
     pair.press("B", ["DOWN"], frames=FORM_HOLD)                      # bridge input names: docs/playtest.md input
+    pair.step_other("B", FORM_WAIT)                                   # (kMakeMs 4000 wall ms, coop_enemy_forms.h:325:
+    pair.step_other("A", FORM_WAIT)                                   #  B runs alone first, then A the same frames)
     try:                                                              # (no line: shot anyway, the picture says what is there)
         pair.expect_log("B", FORM_LIVE, max_frames=FORM_WAIT)
     except AssertionError as e:
@@ -264,39 +277,38 @@ def test_18_coop_tabs(pair):
     with pair.setup():
         need_child_in_play(pair)
     for i, page in enumerate(PAGES):
-        for x in ("A", "B"):
-            open_page(pair, x, page)
-        pair.step_both(SETTLE)
-        snap(pair, 18 + i, "tab-%s" % page)
-        for x in ("A", "B"):
-            close_menu(pair, x)
+        try:
+            for x in ("A", "B"):
+                try:
+                    open_page(pair, x, page)
+                except (AssertionError, P.SetupFail) as e:          # (rc3: A's main page never came; shot what is there)
+                    pair.notes.append("%s %s: %s" % (x, page, e))
+            pair.step_both(SETTLE)
+            snap(pair, 18 + i, "tab-%s" % page)
+        finally:
+            shut_menus(pair)
     done(pair)
 
 
-@tour(300)
-def test_26_players_page_hearts(pair):
-    """F6 Players page in a session: a red heart left of each player row (PlayerHearts c7cae0acd)"""
-    with pair.setup():
-        need_child_in_play(pair)
+def shut_menus(pair):
+    """Every game's co-op page shut (test_menu_pages.close_menu); a miss is noted, the tour goes on."""
     for x in ("A", "B"):
-        r = pair.key(x, PLAYERS_KEY)
-        pair.notes.append("%s F6: %s" % (x, r))
-    pair.step_both(MINUS_OPEN_FRAMES)
-    snap(pair, 26, "tab-players-hearts")
-    for x in ("A", "B"):
-        if page_shown(pair.state(x)):
-            close_menu(pair, x)
-    done(pair)
+        try:
+            if page_shown(pair.state(x)):
+                close_menu(pair, x)
+        except AssertionError as e:
+            pair.notes.append("%s: menu not shut: %s" % (x, e))
 
 
 @tour(600)
 def test_27_map_icons(pair):
     """map icons (map-icons-0121, row 311 turn, row 295 page not blank): minimap and Map page, each game"""
+    shut_menus(pair)
     with pair.setup():
         pair.warp_both(DEKU, DEKU_ENTRANCE)
         for x in ("A", "B"):
             pair.flag(x, MAP_FLAG, 1)
-    place_in_front(pair, "B", of="A", dist=3.0)                      # (both warped to one start: B 3 m in front)
+    place_in_front(pair, "B", of="A", dist=6.0)                      # (one start for both: B 6 m in front, apart on the map)
     pair.step_both(60)                                                # test_map_icons: 'wait 60; mark mini-1'
     snap(pair, 27, "minimap-icons")
     for n, x in ((28, "A"), (29, "B")):
