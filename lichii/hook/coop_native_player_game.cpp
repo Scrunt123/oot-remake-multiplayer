@@ -48,9 +48,8 @@ Glue& TheGlue() {
 bool Switch() {
     static const bool on = [] {
         const char* v = std::getenv("LICHII_COOP_NATIVE_PLAYER");
-        if (v == nullptr) return true;  // row 11: on by default (owner 11-29), 0/off turns it off
-        const std::string_view s(v);
-        return !(s == "0" || s == "off" || s == "OFF" || s == "Off");
+        // Rows 368/369: off unless 1/on (a copy still reads our pad through the game's other controller readers).
+        return v != nullptr && CoopNativePlayer::SwitchOn(v);
     }();
     return on;
 }

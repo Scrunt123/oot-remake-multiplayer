@@ -82,15 +82,28 @@ TEST_CASE("puppet config: actor, test puppet and animation log switches") {
     CHECK_FALSE(From({{"LICHII_COOP_TEST_PUPPET", "0"}}, false).debug);
 }
 
-TEST_CASE("puppet config: the native player is on unless turned off (row 11, owner 11-29)") {
+TEST_CASE("puppet config: the native player is off unless asked for (rows 368/369: a copy still reads our pad)") {
     std::vector<std::string> log;
-    CHECK(From({}, false, &log).native_player);
-    CHECK(log.back().find("native player:") != std::string::npos);
-    CHECK(From({{"LICHII_COOP_NATIVE_PLAYER", "1"}}, false).native_player);
-    for (const char* off : {"0", "off", "OFF", "Off"}) {
+    CHECK_FALSE(From({}, false, &log).native_player);
+    CHECK(log.back().find("native player:") == std::string::npos);
+    for (const char* off : {"0", "off", "OFF", "Off", "", "yes", "2"}) {
         INFO(off);
         CHECK_FALSE(From({{"LICHII_COOP_NATIVE_PLAYER", off}}, false).native_player);
     }
+    for (const char* on : {"1", "on", "ON", "On"}) {
+        INFO(on);
+        std::vector<std::string> said;
+        CHECK(From({{"LICHII_COOP_NATIVE_PLAYER", on}}, false, &said).native_player);
+        CHECK(said.back().find("native player:") != std::string::npos);
+    }
+}
+
+TEST_CASE("native player switch: CoopNativePlayer::SwitchOn is the one rule (module config and the hook's Switch)") {
+    CHECK_FALSE(CoopNativePlayer::SwitchOn(""));
+    CHECK_FALSE(CoopNativePlayer::SwitchOn("0"));
+    CHECK_FALSE(CoopNativePlayer::SwitchOn("off"));
+    CHECK(CoopNativePlayer::SwitchOn("1"));
+    CHECK(CoopNativePlayer::SwitchOn("on"));
 }
 
 TEST_CASE("puppet config: a pack without tunic puppets turns the tunics off (Hookshot proof 3)") {

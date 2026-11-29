@@ -1,7 +1,8 @@
 # The other player's Link as a real second Player
 
-Status: ON by default since 0.13.0 (owner 11-29: every working feature ships on; `LICHII_COOP_NATIVE_PLAYER=0`
-in coop-options.ini turns it off). Movement only (no button reaches a copy; sword, items and shots are shown by
+Status: OFF by default again (rows 368/369, the owner's rc15 game: the copy walked with the viewer's Link and
+fired its slingshot from the viewer's buttons; see "The pad's other readers" below). `LICHII_COOP_NATIVE_PLAYER=1`
+in coop-options.ini turns it on, as a test. Movement only (no button reaches a copy; sword, items and shots are shown by
 the puppet it hands over to: native-look-0121). Where it runs: Hookshot
 (patch 0017's input wraps), for players with Link's own look only; the puppet from the puppet pack
 (docs/puppet.md) stays for everyone else, on the emulator, and for the whole session after any failure.
@@ -211,12 +212,32 @@ component test (2), but that is unproven.
 
 | Variable | Effect |
 |---|---|
-| (not set) or `LICHII_COOP_NATIVE_PLAYER=1` (the kit's line) | a Link with the game's own look is the real Player, on Hookshot only (the emulator has no input wraps); a pack without the CoopNative copies keeps it off |
-| `0` / `off` | every copy is the usual puppet (as 0.12.0) |
+| `LICHII_COOP_NATIVE_PLAYER=1` / `on` (a test; the kit has it behind `#`) | a Link with the game's own look is the real Player, on Hookshot only (the emulator has no input wraps); a pack without the CoopNative copies keeps it off |
+| (not set), `0`, `off` or anything else | every copy is the usual puppet (as 0.12.0) |
 
-Updating from an older kit: Update.bat adds the kit's `LICHII_COOP_NATIVE_PLAYER=1` line; a player's own
-`LICHII_COOP_NATIVE_PLAYER=0`/`off` line written before the `options_migrated = 0121` marker becomes `=1` once
-(as `pvp = off`), so turning it off again afterwards stays off.
+Updating from an older kit: Update.bat adds the kit's line behind `#` (off) and never changes a player's own
+`LICHII_COOP_NATIVE_PLAYER` line (the 0121 migration that turned `=0` into `=1` is gone, rows 368/369).
+
+## The pad's other readers (rows 368/369)
+
+The owner's rc15 game (offline/owner-rc0121-15, native player on): in game A the copy of P2 moved by exactly our
+Link's step 27 times (game-out-A.txt 9355-14759, e.g. 13730: copy -0.94/-0.39 m, our Link -0.93/-0.39 m) while it
+also stepped to where P2 really was (9431: the copy at x -117.81, P2's own Link at -117.81 in game-out-B.txt); in
+game B the copy of P1 and B's own Link fired a Deku seed in the same frame (game-out-B.txt 12353/12354: one at
+B's Link, one at the copy, both sent as B's shots; the parked copy's seed flew 500 m, 17836). Game B's own Link did
+not move while A's did, so the two games did not both read the one controller: the copy read its own game's pad.
+
+Why: wraps 16 and 17 give a copy its player's frames, but they are 2 of the 19 callers of getController
+(main+0x3b25e00, file offset +0x100 in the dump): 0x17bd74, 0x268d104, 0x27d2030, 0x28823e4, 0x28831fc,
+0x2887490, 0x288856c, 0x2888940, 0x288a334, 0x29deb88, 0x29dee08, 0x32b1fd4, 0x32b2bb0, 0x32c4e0c, 0x32eeea8,
+0x3b401f0, 0x3bb9aa0 ask controller 0 for whoever runs them, and most are AI node updates (x19 = x0 = the node,
+state bits at node+0x18), the copy's own Player nodes among them. A copy's node gets the live pad there.
+
+The way forward (not in 0.13.0): wrap 19 already sees the asker's node in x19 for those callers, so a copy's ask
+can get the game's own no-input controller. getController has one: for a blocked asker (manager+0x15c bit 13, or
+the asker's hash in the set at +0x160..+0x170) it returns manager+0xd0 or +0xd8 instead of the pad (main+0x3b25f08),
+two 0x178-byte controllers the manager makes with no device (main+0x3b24604 / 0x3b246c8). Which of the two, and
+that they stay still, must be proven in a game before the switch is turned on again.
 
 `LICHII_COOP_PUPPET_ACTOR` still overrides the actor name.
 

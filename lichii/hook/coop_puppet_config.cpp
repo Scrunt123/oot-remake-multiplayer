@@ -26,15 +26,13 @@ CoopPuppet::PlannerSettings Settings(const EnvFn& env, const std::function<bool(
     if (auto actor = env("LICHII_COOP_PUPPET_ACTOR"); !actor.empty()) {
         settings.actor = std::move(actor);
     }
-    // Row 11: on unless turned off (0/off; owner 11-29: every working feature ships on). Only where the game has the
-    // input wraps (Hookshot) and only for a Link with the game's own look (Planner::NativeShows); every other copy,
-    // and every copy after a failure this session, is the usual puppet. CoopNativePlayerGame::Switch reads it the same way.
-    if (const auto native = env("LICHII_COOP_NATIVE_PLAYER");
-        native == "0" || native == "off" || native == "OFF" || native == "Off") {
-        settings.native_player = false;
-    } else {
-        settings.native_player = true;
-    }
+    // Row 11: off unless asked for (1/on). Rows 368/369 (rc15, owner's game): a real Player copy still reads this
+    // game's pad through the game's other controller readers (getController, main+0x3b25e00: 17 of its 19 callers
+    // are not the two wrapped reads), so it walked with our Link and fired its slingshot from our buttons; until
+    // those are given a still pad and proven in a game, every copy is the usual puppet. Only where the game has the
+    // input wraps (Hookshot) and only for a Link with the game's own look (Planner::NativeShows).
+    // CoopNativePlayerGame::Switch reads it the same way (CoopNativePlayer::SwitchOn).
+    settings.native_player = CoopNativePlayer::SwitchOn(env("LICHII_COOP_NATIVE_PLAYER"));
     bool pack_plain = false;
     if (const auto tunics = env("LICHII_COOP_TUNICS"); tunics == "0" || tunics == "off") {
         settings.tunics = false;

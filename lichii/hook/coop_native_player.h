@@ -44,6 +44,12 @@ inline bool IsPlayerActor(std::string_view actor) {
     return actor == kChild || actor == kAdult || actor == kNativeChild || actor == kNativeAdult;
 }
 
+// LICHII_COOP_NATIVE_PLAYER's value: on only for 1/on (rows 368/369: off by default, coop_puppet_config.cpp says
+// why). Unset, 0, off or anything else: every copy is the usual puppet.
+inline bool SwitchOn(std::string_view v) {
+    return v == "1" || v == "on" || v == "ON" || v == "On";
+}
+
 // The game's own Player_<Age> (a local co-op player: it is a player of this game).
 inline std::string ActorFor(bool adult) {
     return std::string(adult ? kAdult : kChild);
