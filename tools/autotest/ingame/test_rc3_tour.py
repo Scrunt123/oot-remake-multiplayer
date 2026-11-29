@@ -1,0 +1,307 @@
+"""rc3 screenshot tour (OWNER 11-29 06:3x UTC, B #188: "test and send screenshots of the user facing stuff once the
+release candidate is built"; worker-rules RC3 EXCEPTION: ONE tour on the rc3 kit). Not a row test: it proves nothing by
+itself. Each test sets one user-facing thing up through the bridge only, then keeps a framebuffer shot (the bridge's
+`shot`, docs/playtest.md "Commands") of BOTH games as `<nn>-<item>-<host|join>.png` in the tour folder for a person to
+look at. Every test ends NO-REF (`pair.unproven`): never a PASS, there is no reference.
+
+Run (only with the switch; every other run deselects these tests: bt_plugin _deselect_needs_env):
+  python -I -m pytest tools/autotest/ingame/test_rc3_tour.py --lanes L --expect-commit <sha> --no-smoke-gate
+      --env BT_RC3_TOUR=1 --out <dir> --deadline-min 55
+Tour folder: BT_RC3_SHOTS (the pytest process's env), else coord-multiplayer/offline/rc3-shots beside the repo.
+A list of every shot (item, game, scene, frame, notes) goes to <folder>/manifest.jsonl.
+
+host / join: the lane runs its own coop_server (lane-server.txt, docs/ingame-tests.md "Running"); both games join it.
+Game A is named "host" and game B "join"; A is P1 (test_lift_317: A logs "our Link lifted P2's copy", B "P1 lifts our
+Link").
+
+A framebuffer shot leaves out Longshot's ImGui overlay (docs/ingame-tests.md "Judging"): only the overlay's fallback
+map arrows are drawn there now; name tags (the game's balloons, test_regress_ui), map icons (game panes,
+test_map_icons), the party HUD (test_party_hud), the - menu's co-op tabs (test_menu_pages), the typing banner
+(test_typing_blink) are game panes and show in it.
+
+Not in this tour (no bridge set-up cited for the default Kakariko boot; the report lists them as NOT SHOWN): voice
+"♪" / mute "×" (needs a mic), Let in (needs a join request), in-game Host a game -> Hosting view (needs the
+--host-in-game boot), split-screen local co-op (its own launcher), stunned enemies, fairy magic, PvP hits, bomb share,
+Epona.
+"""
+import json
+import math
+import os
+import shutil
+
+import pytest
+
+from test_hair_link import RED                      # 0xDD4527: test_hair_link's hair red
+from test_leather_link import GOLD                  # "FFD700": test_leather_link's leather gold
+from test_lift_317 import LIFT_FRAMES, NEAR_M, PRESS_FRAMES   # the lift's wait, distance, press (cited there)
+from test_map_icons import CLOSE_WAIT, ENTRANCE as DEKU_ENTRANCE, MAP_FLAG, OPEN_WAIT, SCENE as DEKU
+from test_menu_pages import MINUS_OPEN_FRAMES, close_menu, open_page, page_shown
+from test_rows import face_each_other, need_child_in_play, place_in_front
+from test_typing_blink import SHOW_FRAMES, open_box, type_text
+from test_vest_link import YELLOW                   # 0xFFD000: test_vest_link's vest yellow
+from test_puppet_lift_carry import BACK_TO         # "KakarikoVillage_Child": the lane's boot map (test_smoke.WARP_TO)
+
+TOUR = "BT_RC3_TOUR=1"            # (a pytest-only switch, as test_probe_navi_316's BT_PROBE_NAVI)
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHOTS = os.environ.get("BT_RC3_SHOTS") or os.path.normpath(
+    os.path.join(HERE, "..", "..", "..", "..", "coord-multiplayer", "offline", "rc3-shots"))
+ROLE = {"A": "host", "B": "join"}
+
+# hookshot/src/coop_look.h:97-99 kDarkNaviBody / Glow / Wings (coop_look_menu.cpp NaviPresetText: "Dark" = these three)
+DARK_NAVI = {"navi_body": "2A1050", "navi_glow": "E0206A", "navi_wings": "B8C4D8"}
+# lichii/hook/coop_enemy_forms.h:95 HoldToggle::kHoldMs 500 (wall ms of SteadyMs, coop_hookshot.cpp:4166 OnPad): a
+# 45-frame stepped hold is >= 1.5 s of game time and never shorter in wall time than its frames at 30 fps.
+FORM_HOLD = 45
+FORM_LIVE = r"coop: enemy form: CoopForm_Stalchild is live"     # coop_enemy_forms_game.cpp:351 (Say prefix :101)
+FORM_WAIT = 300
+CHAT_IN = 60          # frames after B's `act chat` (queued, docs/playtest.md act) for A's talk window to open
+HISTORY_KEY = "H"     # coop_hookshot.cpp:1449 HistoryKey (default 'H')
+PLAYERS_KEY = "F6"    # coop_menu_tabs_rule.h:39 F6 (Players): the - menu's Players view in free play
+SETTLE = 30           # frames after a look / wear before the shot (test_look.py SETTLE)
+LOOK_SETTLE = 120     # frames for a look part to reach the other game (test_hair_link waits by log; a shot only here)
+
+_home = {}            # B's boot place, taken once: face_each_other moves B SIDE/2 left each call
+
+
+def _manifest(row):
+    os.makedirs(SHOTS, exist_ok=True)
+    with open(os.path.join(SHOTS, "manifest.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+def snap(pair, nn, item, games=("A", "B")):
+    """The bridge `shot` of each game in `games`, copied to <SHOTS>/<nn>-<item>-<host|join>.png."""
+    os.makedirs(SHOTS, exist_ok=True)
+    for x in games:
+        if x not in pair.c:
+            continue
+        r = pair.call(x, "shot", name="rc3-%02d-%s-%s" % (nn, item, x))
+        dst = os.path.join(SHOTS, "%02d-%s-%s.png" % (nn, item, ROLE[x]))
+        shutil.copy2(r["path"], dst)
+        st = pair.state(x)
+        _manifest({"nn": nn, "item": item, "game": x, "role": ROLE[x], "png": dst, "scene": st.get("scene"),
+                   "frame": st.get("frame"), "menu": page_shown(st), "players": len((st.get("coop") or {}).get("players") or [])})
+        pair.notes.append("shot %s" % dst)
+
+
+def done(pair):
+    pair.unproven("rc3 tour: shots for a person to look at (%s)" % SHOTS)
+
+
+def home_b(pair):
+    """B back on its boot place (taken the first time), so face_each_other starts from the same spot each test."""
+    s = pair.state("B")
+    if not _home:
+        _home.update(pos=s["pos"], facing=s["facing"])
+    px, py, pz = _home["pos"]
+    pair.act("B", "place %.2f %.2f %.2f" % (px, py, pz))
+    yaw = math.radians(_home["facing"])
+    pair.act("B", "face %.2f %.2f" % (px + 2.5 * math.sin(yaw), pz + 2.5 * math.cos(yaw)))
+    pair.step_both(10)
+
+
+def facing(pair):
+    need_child_in_play(pair)
+    home_b(pair)
+    face_each_other(pair)
+
+
+def look(pair, x, key, value):
+    r = pair.act(x, "menu look %s=%s" % (key, value))      # coop_pause.cpp:2738 TestMenu "look " (not tunic)
+    assert r.get("ok", True), "%s refused 'menu look %s=%s': %s" % (x, key, value, r)
+
+
+MARKS = (pytest.mark.look, pytest.mark.needs_env(TOUR))
+
+
+def tour(budget):
+    def wrap(fn):
+        for m in MARKS + (pytest.mark.budget(budget), pytest.mark.row("rc3 tour (B #188): " + (fn.__doc__ or fn.__name__))):
+            fn = m(fn)
+        return fn
+    return wrap
+
+
+@tour(180)
+def test_01_native_link_default_and_party_hud(pair):
+    """the other player's Link (native Player) with the kit's default look + name tag + party HUD, each game"""
+    with pair.setup():
+        facing(pair)
+    pair.step_both(SETTLE)
+    snap(pair, 1, "other-link-default-tag-hud")
+    pair.step_both(6)
+    snap(pair, 2, "other-link-default-6f-later")
+    done(pair)
+
+
+@tour(240)
+def test_03_looks_hair_vest_leather(pair):
+    """B wears hair red, vest yellow, leather gold (Snail-style two-colour tunic + hair, row 293); A sees them"""
+    with pair.setup():
+        facing(pair)
+        look(pair, "B", "hair", "%06X" % RED)
+        look(pair, "B", "link_vest", "%06X" % YELLOW)
+        look(pair, "B", "link_leather", GOLD)
+    try:
+        pair.step_both(LOOK_SETTLE)
+        snap(pair, 3, "look-hair-vest-leather")
+    finally:
+        for k in ("hair", "link_vest", "link_leather"):
+            look(pair, "B", k, "none")
+        pair.step_both(LOOK_SETTLE)
+    snap(pair, 4, "look-back-to-default")
+    done(pair)
+
+
+@tour(240)
+def test_05_dark_navi(pair):
+    """B's Navi preset Dark (row 316): indigo body, pale wings, on B and on A's view of B"""
+    with pair.setup():
+        facing(pair)
+        for k, v in DARK_NAVI.items():
+            look(pair, "B", k, v)
+    try:
+        pair.step_both(LOOK_SETTLE)
+        snap(pair, 5, "dark-navi")
+    finally:
+        for k in DARK_NAVI:
+            look(pair, "B", k, "none")
+        pair.step_both(SETTLE)
+    done(pair)
+
+
+@tour(240)
+def test_06_shields(pair):
+    """B wears the Hylian Shield, then the Deku Shield (row 320): on its back on A's screen"""
+    with pair.setup():
+        facing(pair)
+        for sh in ("Weapon_Shield_Hylian", "Weapon_Shield_Deku"):     # scenarios gear-parts.A.txt:11, gear-shield-lost.A.txt:30
+            pair.give("B", sh)
+    for n, sh in ((6, "Weapon_Shield_Hylian"), (7, "Weapon_Shield_Deku")):
+        pair.act("B", "wear shield %s" % sh)
+        pair.act("B", "dress shield")                                 # docs/testing.md dress (after wear)
+        pair.step_both(LOOK_SETTLE)
+        snap(pair, n, "shield-%s" % sh.split("_")[-1].lower())
+    done(pair)
+
+
+@tour(240)
+def test_08_lift_young_link(pair):
+    """A lifts B's young Link (puppet-carry-0121: Ruto's carried pose on A's screen)"""
+    with pair.setup():
+        need_child_in_play(pair)
+        home_b(pair)
+        place_in_front(pair, "A", of="B", dist=NEAR_M)
+    pair.press("A", ["A"], frames=PRESS_FRAMES)
+    pair.step_both(LIFT_FRAMES)
+    snap(pair, 8, "lift-young-link")
+    pair.press("A", ["A"], frames=PRESS_FRAMES)                       # put down (checklist rc2 1.2: lift, walk, put down)
+    pair.step_both(LIFT_FRAMES)
+    snap(pair, 9, "lift-put-down")
+    done(pair)
+
+
+@tour(300)
+def test_10_enemy_form_stalchild(pair):
+    """B holds D-pad Down: Stalchild form (row 342), its hearts on the HUD; hold again: Link back"""
+    with pair.setup():
+        facing(pair)
+    pair.press("B", ["DOWN"], frames=FORM_HOLD)                      # bridge input names: docs/playtest.md input
+    try:                                                              # (no line: shot anyway, the picture says what is there)
+        pair.expect_log("B", FORM_LIVE, max_frames=FORM_WAIT)
+    except AssertionError as e:
+        pair.notes.append("B: %s" % e)
+    pair.step_both(SETTLE)
+    snap(pair, 10, "stalchild-form")
+    pair.step_both(300)                                               # checklist: STAYS it past 10 s
+    snap(pair, 11, "stalchild-form-10s")
+    pair.press("B", ["DOWN"], frames=FORM_HOLD)
+    pair.step_both(LOOK_SETTLE)
+    snap(pair, 12, "stalchild-back-to-link")
+    done(pair)
+
+
+@tour(240)
+def test_13_chat_window_typing_history(pair):
+    """chat (row 340): B's line in A's NPC-style talk window; typing '…' (row 341); H history"""
+    with pair.setup():
+        facing(pair)
+    pair.act("B", "chat hi from join")                               # docs/testing.md `chat` (sent as the chat box)
+    pair.step_both(CHAT_IN)
+    snap(pair, 13, "chat-talk-window")
+    pair.step_both(300)
+    snap(pair, 14, "chat-window-closed-by-itself")
+    open_box(pair, "B")                                               # T (test_typing_blink OPEN_KEY)
+    type_text(pair, "B", "typing")
+    pair.step_both(SHOW_FRAMES)
+    snap(pair, 15, "typing-icon")
+    pair.key("B", "Esc")
+    pair.step_both(SETTLE)
+    r = pair.key("A", HISTORY_KEY)
+    pair.notes.append("A history key: %s" % r)
+    pair.step_both(CHAT_IN)
+    snap(pair, 16, "chat-history-H", games=("A",))
+    open_box(pair, "A")
+    type_text(pair, "A", "my line")
+    pair.key("A", "Enter")
+    pair.step_both(CHAT_IN)
+    snap(pair, 17, "chat-own-line-you")
+    done(pair)
+
+
+PAGES = ("main", "join", "host", "settings", "customize", "commands", "local", "find")   # coop_testinput kMenuPages
+
+
+@tour(900)
+def test_18_coop_tabs(pair):
+    """- menu Multiplayer tab pages (rows 338/339/339b): title, cards, footer, background; on each game"""
+    with pair.setup():
+        need_child_in_play(pair)
+    for i, page in enumerate(PAGES):
+        for x in ("A", "B"):
+            open_page(pair, x, page)
+        pair.step_both(SETTLE)
+        snap(pair, 18 + i, "tab-%s" % page)
+        for x in ("A", "B"):
+            close_menu(pair, x)
+    done(pair)
+
+
+@tour(300)
+def test_26_players_page_hearts(pair):
+    """F6 Players page in a session: a red heart left of each player row (PlayerHearts c7cae0acd)"""
+    with pair.setup():
+        need_child_in_play(pair)
+    for x in ("A", "B"):
+        r = pair.key(x, PLAYERS_KEY)
+        pair.notes.append("%s F6: %s" % (x, r))
+    pair.step_both(MINUS_OPEN_FRAMES)
+    snap(pair, 26, "tab-players-hearts")
+    for x in ("A", "B"):
+        if page_shown(pair.state(x)):
+            close_menu(pair, x)
+    done(pair)
+
+
+@tour(600)
+def test_27_map_icons(pair):
+    """map icons (map-icons-0121, row 311 turn, row 295 page not blank): minimap and Map page, each game"""
+    with pair.setup():
+        pair.warp_both(DEKU, DEKU_ENTRANCE)
+        for x in ("A", "B"):
+            pair.flag(x, MAP_FLAG, 1)
+    place_in_front(pair, "B", of="A", dist=3.0)                      # (both warped to one start: B 3 m in front)
+    pair.step_both(60)                                                # test_map_icons: 'wait 60; mark mini-1'
+    snap(pair, 27, "minimap-icons")
+    for n, x in ((28, "A"), (29, "B")):
+        pair.press(x, ["MINUS"], frames=8)
+        pair.step_both(OPEN_WAIT)
+        snap(pair, n, "map-page-icons", games=(x,))
+        pair.press(x, ["B"], frames=8)
+        pair.step_both(CLOSE_WAIT)
+    try:
+        pair.warp_both(BACK_TO)
+    except Exception as e:                                            # (the lane's recovery warps back anyway)
+        pair.notes.append("warp back: %s" % e)
+    done(pair)
+
