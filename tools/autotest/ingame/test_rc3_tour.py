@@ -175,6 +175,7 @@ def test_06_shields(pair):
     """B wears the Hylian Shield, then the Deku Shield (row 320): on its back on A's screen"""
     with pair.setup():
         facing(pair)
+        was = (pair.state("B").get("equips") or {}).get("shield") or "none"   # (put back after: later tests' look)
         for sh in ("Weapon_Shield_Hylian", "Weapon_Shield_Deku"):     # scenarios gear-parts.A.txt:11, gear-shield-lost.A.txt:30
             pair.give("B", sh)
     for n, sh in ((6, "Weapon_Shield_Hylian"), (7, "Weapon_Shield_Deku")):
@@ -183,6 +184,10 @@ def test_06_shields(pair):
         pair.act("B", "dress shield")
         pair.step_both(LOOK_SETTLE)
         snap(pair, n, "shield-%s" % sh.split("_")[-1].lower())
+    pair.act("B", "wear shield %s" % was)                             # ('wear head none' form: docs/testing.md:428)
+    pair.step_both(SETTLE)
+    pair.act("B", "dress shield")
+    pair.step_both(SETTLE)
     done(pair)
 
 
@@ -214,7 +219,7 @@ def test_10_enemy_form_stalchild(pair):
         pair.notes.append("B: %s" % e)
     pair.step_both(SETTLE)
     snap(pair, 10, "stalchild-form")
-    pair.step_both(300)                                               # checklist: STAYS it past 10 s
+    pair.step_both(330)                                               # checklist: STAYS it past 10 s (11 s at 30 fps)
     snap(pair, 11, "stalchild-form-10s")
     pair.press("B", ["DOWN"], frames=FORM_HOLD)
     pair.step_both(LOOK_SETTLE)
