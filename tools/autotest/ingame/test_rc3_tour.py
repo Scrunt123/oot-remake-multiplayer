@@ -67,21 +67,32 @@ LOOK_SETTLE = 120     # frames for a look part to reach the other game (test_hai
 # The well side (coop_start_points.inc:95, -5.78 85.19 44.20; test_gear's warp) is ~114 m from it and ~74 m from
 # Npc_Hylia_Soldier_003 (test_native_body_probe.NPC_ROMFS -47.4 109.7 -11.5).
 WELL = (-5.78, 44.20)     # (x, z) of the well side's start
-WELL_NEAR_M = 15.0        # a Link this near the well side's start (flat) is there; else both games warp there
+WELL_Y = 85.19            # its height (coop_start_points.inc:95)
+WELL_NEAR_M = 15.0        # a Link this near the well side's start (flat) is there; else both games go there
+B_SIDE_M = 3.0            # B is placed this far +x of A at the well side (two Links never on one spot)
 
 
 def need_here(pair):
-    """need_child_in_play, then both games at the well side (warped there when either is elsewhere; B's place is taken
-    again after a warp)."""
+    """need_child_in_play, then both games at the well side. In another scene: the warp there. Already in child
+    Kakariko: `place` (rc6 tour: a warp to the scene a game is in moves nothing, B game-out-B.txt:5296-5297 'test warp to
+    KakarikoVillage_Child (start Kakariko_WellSide) ... done after 0.0 s, Link at -119.01 58.63', the gate). B's
+    place is taken again after either."""
+    need_child_in_play(pair)
+    away = [x for x in ("A", "B") if (lambda s: (s.get("scene") or "") != SCENE_CHILD or not s.get("pos") or math.hypot(
+        s["pos"][0] - WELL[0], s["pos"][2] - WELL[1]) > WELL_NEAR_M)(pair.state(x))]
+    if not away:
+        return
+    if any((pair.state(x).get("scene") or "") != SCENE_CHILD for x in ("A", "B")):
+        pair.warp_both(SCENE_CHILD, entrance=WELL_SIDE)
+    pair.act("A", "place %.2f %.2f %.2f" % (WELL[0], WELL_Y, WELL[1]))
+    pair.act("B", "place %.2f %.2f %.2f" % (WELL[0] + B_SIDE_M, WELL_Y, WELL[1]))
+    pair.step_both(30)
+    _home.clear()
     need_child_in_play(pair)
     for x in ("A", "B"):
-        s = pair.state(x)
-        pos = s.get("pos")
-        if (s.get("scene") or "") != SCENE_CHILD or not pos or math.hypot(pos[0] - WELL[0], pos[2] - WELL[1]) > WELL_NEAR_M:
-            pair.warp_both(SCENE_CHILD, entrance=WELL_SIDE)
-            _home.clear()
-            need_child_in_play(pair)
-            return
+        pos = pair.state(x).get("pos")
+        assert pos and math.hypot(pos[0] - WELL[0], pos[2] - WELL[1]) <= WELL_NEAR_M, (
+            "%s not at the well side after place: %s" % (x, pos))
 
 
 _home = {}            # B's boot place, taken once: face_each_other moves B SIDE/2 left each call
