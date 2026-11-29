@@ -3534,6 +3534,7 @@ static CoopMenuTabsRule::Now MenuNow() {
     now.minus_tabs = has_pack && !CoopPauseTab::NoMinusTabs();
     now.minus_now = now.minus_tabs && CoopPauseTab::MinusMenuNow();
     now.tab_shown = CoopPause::TabShown();
+    now.minus_page = now.minus_tabs && CoopPauseTab::OwnMinusPageShown();   // (row 338: atomics only, as minus_now)
     return now;
 }
 // A key press, the window's (hos_coop_key, on the window's thread) or the play-test bridge's `key` (CoopHookshot::
@@ -3696,7 +3697,7 @@ COOP_HOOKSHOT_EXPORT int hos_coop_menu_tabs(void) {
         static std::atomic<int> told{-1};
         if (told.exchange(tabs) != tabs) {
             LOG_INFO(Core, "coop: Longshot's menu: {} of co-op's tabs ({})", tabs,
-                     tabs > 0 ? "our - menu cannot open now, or one shows" : "co-op's home is the - menu");
+                     tabs > 0 ? "free play, an event, the title, or one shows" : "our - menu's page shows now");
         }
         return tabs;
     });

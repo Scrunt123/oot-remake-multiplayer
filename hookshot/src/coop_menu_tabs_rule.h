@@ -6,6 +6,10 @@
 // screen it cannot, and F1 then reached a Longshot menu with no co-op tab (no Leave from a stuck event; 0.11.12 always
 // had them there). The decision is by NOW: whenever our - menu cannot open now, Longshot's menu carries co-op's tabs
 // again, as in 0.11.12, and F1 opens it on Multiplayer; in free play F1 stays the - menu's Multiplayer tab (owner, O5).
+// Row 338 (0.12.0 regression, B #184): in free play Longshot's menu (Insert, Esc, a pad's Home) had no co-op tab at all
+// since 169781b85 (menu-polish-01113 retired them for the own-assets rule, no bug behind it), so a player who opens co-op
+// there found Host, Join and the answer codes on the title only. Its tabs are back in free play as before 169781b85;
+// only while our own - menu page shows they stay out (`minus_page`), so two co-op menus are never up at once.
 // Pure: coop_hookshot.cpp (hos_coop_menu_tabs, hos_coop_key) feeds it; tests/hookshot/menu_tabs_rule_test.cpp.
 #pragma once
 
@@ -15,12 +19,14 @@ struct Now {
     bool minus_tabs = true;   // the pack has our - tabs (has_pack and no - menu seen without them: NoMinusTabs)
     bool minus_now = false;   // our - menu can open now: free play (our Link in a scene, no event, no load) or a game menu up
     bool tab_shown = false;   // one of co-op's tabs shows in Longshot's menu now (HOS_COOP_MENU_SHOW .. _HIDE)
+    bool minus_page = false;  // our - menu's own page shows now (CoopPauseTab::OwnMinusPageShown): Multiplayer, Lobby, Mods
 };
 
-// How many of co-op's tabs Longshot's menu shows (`tabs`: CoopPause::Tabs()). A tab that shows stays while it does,
-// so an event that ends with the player on Multiplayer does not pull the page from under them.
+// How many of co-op's tabs Longshot's menu shows (`tabs`: CoopPause::Tabs()): all of them, in free play too (row 338),
+// but none while our - menu's page shows (one co-op menu at a time). A tab that shows stays while it does, so an event
+// that ends with the player on Multiplayer does not pull the page from under them.
 constexpr int LongshotTabs(const Now& now, int tabs) {
-    return !now.minus_tabs || !now.minus_now || now.tab_shown ? tabs : 0;
+    return !now.minus_tabs || !now.minus_now || !now.minus_page || now.tab_shown ? tabs : 0;
 }
 
 enum class F1 {
