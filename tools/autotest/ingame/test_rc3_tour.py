@@ -41,7 +41,7 @@ from test_rows import face_each_other, need_child_in_play, place_in_front
 from test_typing_blink import SHOW_FRAMES, open_box, type_text
 import pair as P
 from test_vest_link import YELLOW                   # 0xFFD000: test_vest_link's vest yellow
-from test_puppet_lift_carry import BACK_TO         # "KakarikoVillage_Child": the lane's boot map (test_smoke.WARP_TO)
+from test_gear import GATE as WELL_SIDE, SCENE_CHILD   # "Kakariko_WellSide" in "KakarikoVillage_Child": the rows' warp
 
 TOUR = "BT_RC3_TOUR=1"            # (a pytest-only switch, as test_probe_navi_316's BT_PROBE_NAVI)
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -60,6 +60,29 @@ CHAT_IN = 60          # frames after B's `act chat` (queued, docs/playtest.md ac
 HISTORY_KEY = "H"     # coop_hookshot.cpp:1449 HistoryKey (default 'H')
 SETTLE = 30           # frames after a look / wear before the shot (test_look.py SETTLE)
 LOOK_SETTLE = 120     # frames for a look part to reach the other game (test_hair_link waits by log; a shot only here)
+
+# The meeting spot (B #190 10:40, native-player-0121-8.md:50-59): the boot place is Kakariko's entrance gate
+# (lichii/hook/coop_start_points.inc:92, -119.77 96.63 58.70), where the gate soldier's 31-39 s talk event ran on both
+# games in the rc4 tour ('our Link's event ended after 38.8 s', A 5845/6496/7032) and hid every copy ('our cutscene').
+# The well side (coop_start_points.inc:95, -5.78 85.19 44.20; test_gear's warp) is ~114 m from it and ~74 m from
+# Npc_Hylia_Soldier_003 (test_native_body_probe.NPC_ROMFS -47.4 109.7 -11.5).
+WELL = (-5.78, 44.20)     # (x, z) of the well side's start
+WELL_NEAR_M = 15.0        # a Link this near the well side's start (flat) is there; else both games warp there
+
+
+def need_here(pair):
+    """need_child_in_play, then both games at the well side (warped there when either is elsewhere; B's place is taken
+    again after a warp)."""
+    need_child_in_play(pair)
+    for x in ("A", "B"):
+        s = pair.state(x)
+        pos = s.get("pos")
+        if (s.get("scene") or "") != SCENE_CHILD or not pos or math.hypot(pos[0] - WELL[0], pos[2] - WELL[1]) > WELL_NEAR_M:
+            pair.warp_both(SCENE_CHILD, entrance=WELL_SIDE)
+            _home.clear()
+            need_child_in_play(pair)
+            return
+
 
 _home = {}            # B's boot place, taken once: face_each_other moves B SIDE/2 left each call
 
@@ -105,7 +128,7 @@ def facing(pair):
     """Both Links placed facing each other. A failed camera / on-screen check (face_each_other's SetupFail: the other
     Link not found on a screen) is NOTED and the test shoots anyway (B #190 10:24: rc4's invisible copy stopped 7 look
     tests at this set-up, no shot; a person must see what the player sees). need_child_in_play still stops the test."""
-    need_child_in_play(pair)
+    need_here(pair)
     home_b(pair)
     try:
         face_each_other(pair)
@@ -212,7 +235,7 @@ def test_06_shields(pair):
 def test_08_lift_young_link(pair):
     """A lifts B's young Link (puppet-carry-0121: Ruto's carried pose on A's screen)"""
     with pair.setup():
-        need_child_in_play(pair)
+        need_here(pair)
         home_b(pair)
         place_in_front(pair, "A", of="B", dist=NEAR_M)
     pair.press("A", ["A"], frames=PRESS_FRAMES)
@@ -281,7 +304,7 @@ PAGES = ("main", "join", "host", "settings", "customize", "commands", "local", "
 def test_18_coop_tabs(pair):
     """- menu Multiplayer tab pages (rows 338/339/339b): title, cards, footer, background; on each game"""
     with pair.setup():
-        need_child_in_play(pair)
+        need_here(pair)
     for i, page in enumerate(PAGES):
         try:
             for x in ("A", "B"):
@@ -324,7 +347,7 @@ def test_27_map_icons(pair):
         pair.press(x, ["B"], frames=8)
         pair.step_both(CLOSE_WAIT)
     try:
-        pair.warp_both(BACK_TO)
+        pair.warp_both(SCENE_CHILD, entrance=WELL_SIDE)
     except Exception as e:                                            # (the lane's recovery warps back anyway)
         pair.notes.append("warp back: %s" % e)
     done(pair)
@@ -394,7 +417,7 @@ def test_34_mods_tab(pair):
     """Mods tab (rows 346, rando-preset-0121): the - menu's Mods tab page with its list, on each game"""
     with pair.setup():
         shut_menus(pair)
-        need_child_in_play(pair)
+        need_here(pair)
     try:
         for x in ("A", "B"):
             pair.press(x, ["MINUS"])
@@ -441,7 +464,7 @@ def test_35_boss_copy_hit_flash(pair):
     """Gohma: the boss copy on the non-owner's game, then the owner's and the copy's hit (red flash) on both games"""
     with pair.setup():
         shut_menus(pair)
-        need_child_in_play(pair)
+        need_here(pair)
     pos = {x: pair.log[x].mark() for x in ("A", "B")}
     try:
         warp_in(pair, GOHMA_STAGE)
@@ -465,7 +488,7 @@ def test_35_boss_copy_hit_flash(pair):
             pair.notes.append("%s: %s" % (x, ln or "no 'coop: test hit %s' line" % GOHMA))
     finally:
         try:
-            pair.warp_both(BACK_TO)
+            pair.warp_both(SCENE_CHILD, entrance=WELL_SIDE)
         except Exception as e:                                        # (the lane's recovery warps back anyway)
             pair.notes.append("warp back: %s" % e)
     done(pair)
