@@ -102,9 +102,15 @@ def home_b(pair):
 
 
 def facing(pair):
+    """Both Links placed facing each other. A failed camera / on-screen check (face_each_other's SetupFail: the other
+    Link not found on a screen) is NOTED and the test shoots anyway (B #190 10:24: rc4's invisible copy stopped 7 look
+    tests at this set-up, no shot; a person must see what the player sees). need_child_in_play still stops the test."""
     need_child_in_play(pair)
     home_b(pair)
-    face_each_other(pair)
+    try:
+        face_each_other(pair)
+    except P.SetupFail as e:
+        pair.notes.append("facing set-up not met, shot anyway: %s" % e)
 
 
 def back_to(pair, x, other):
