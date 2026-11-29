@@ -179,7 +179,8 @@ def test_06_shields(pair):
             pair.give("B", sh)
     for n, sh in ((6, "Weapon_Shield_Hylian"), (7, "Weapon_Shield_Deku")):
         pair.act("B", "wear shield %s" % sh)
-        pair.act("B", "dress shield")                                 # docs/testing.md dress (after wear)
+        pair.step_both(SETTLE)                                        # docs/testing.md:428: dress after a wear and ~30 ticks
+        pair.act("B", "dress shield")
         pair.step_both(LOOK_SETTLE)
         snap(pair, n, "shield-%s" % sh.split("_")[-1].lower())
     done(pair)
