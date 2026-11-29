@@ -69,7 +69,12 @@ LOOK_SETTLE = 120     # frames for a look part to reach the other game (test_hai
 WELL = (-5.78, 44.20)     # (x, z) of the well side's start
 WELL_Y = 85.19            # its height (coop_start_points.inc:95)
 WELL_NEAR_M = 15.0        # a Link this near the well side's start (flat) is there; else both games go there
-B_SIDE_M = 3.0            # B is placed this far +x of A at the well side (two Links never on one spot)
+B_SIDE_M = 3.0            # B is placed this far -x of the start, facing -x (two Links never on one spot)
+# The well's hole is at +x of the start: rc8 tour, B placed at -2.78 85.19 44.20 (3 m +x) fell into BottomOfTheWell
+# every test (rc8-shots-run game-out-B.txt.4:4763 'test place -2.78 85.19 44.20: done' -> :4775 BottomOfTheWell), A at
+# the start itself stayed. So B goes 3 m -x and FACES -x: face_each_other / place_in_front put A ahead of B along
+# B's facing, i.e. further from the hole.
+AWAY_X = -20.0            # B faces the point (start x + AWAY_X, start z): -x
 
 
 def need_here(pair):
@@ -85,7 +90,8 @@ def need_here(pair):
     if any((pair.state(x).get("scene") or "") != SCENE_CHILD for x in ("A", "B")):
         pair.warp_both(SCENE_CHILD, entrance=WELL_SIDE)
     pair.act("A", "place %.2f %.2f %.2f" % (WELL[0], WELL_Y, WELL[1]))
-    pair.act("B", "place %.2f %.2f %.2f" % (WELL[0] + B_SIDE_M, WELL_Y, WELL[1]))
+    pair.act("B", "place %.2f %.2f %.2f" % (WELL[0] - B_SIDE_M, WELL_Y, WELL[1]))
+    pair.act("B", "face %.2f %.2f" % (WELL[0] + AWAY_X, WELL[1]))
     pair.step_both(30)
     _home.clear()
     need_child_in_play(pair)
@@ -93,6 +99,16 @@ def need_here(pair):
         pos = pair.state(x).get("pos")
         assert pos and math.hypot(pos[0] - WELL[0], pos[2] - WELL[1]) <= WELL_NEAR_M, (
             "%s not at the well side after place: %s" % (x, pos))
+    still_here(pair, "after the well-side place")
+
+
+def still_here(pair, when):
+    """Both games still in child Kakariko (a place into the well's hole loads BottomOfTheWell: rc8 tour); else a
+    SetupFail naming the game and its scene (the next test's need_here warps it back)."""
+    for x in ("A", "B"):
+        sc = pair.state(x).get("scene") or ""
+        if sc != SCENE_CHILD:
+            raise P.SetupFail("%s left %s %s: now in %s" % (x, SCENE_CHILD, when, sc))
 
 
 _home = {}            # B's boot place, taken once: face_each_other moves B SIDE/2 left each call
@@ -145,6 +161,7 @@ def facing(pair):
         face_each_other(pair)
     except P.SetupFail as e:
         pair.notes.append("facing set-up not met, shot anyway: %s" % e)
+    still_here(pair, "after the facing set-up")
 
 
 def back_to(pair, x, other):
