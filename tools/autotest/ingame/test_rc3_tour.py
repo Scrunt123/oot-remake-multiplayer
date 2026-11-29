@@ -323,3 +323,54 @@ def test_27_map_icons(pair):
         pair.notes.append("warp back: %s" % e)
     done(pair)
 
+
+
+# Row 346 (owner, rc3: after a Mods-tab seed + Start Squadala only the Characters tab showed and a swap failed; fix
+# rando-revert-0121 a7a874a99 + c33151b6e). The tour's boot has no seed (the seed set-up is test_charpage's own
+# needs_env boot): this shows the other half on the rc4 kit: the - menu strip with the Characters tab AND the co-op
+# tabs, and a swap that changes the look on both games. The Characters page's own pick keys are not cited anywhere,
+# so the swap is the pick's saved Int (test_levitate: 'setflag CharacterMenu_SelectedCharacter 10' = Impa, wait 900).
+from test_chartab import WAIT as CS_WAIT                                         # noqa: E402 (150 frames, cited there)
+from test_levitate import CHAR_FLAG, CHAR_WAIT, IMPA                          # noqa: E402
+
+
+def to_characters_page(pair, x):
+    """MINUS (the - menu on Map), L x3 (Threads of Time, Key Items, the Characters page): test_chartab.to_customize's
+    path without its X (coop_pause_tab.h GameMinusCategory)."""
+    pair.press(x, ["MINUS"])
+    pair.step_both(CS_WAIT)
+    for _ in range(3):
+        pair.press(x, ["L"])
+        pair.step_both(CS_WAIT)
+
+
+@tour(600)
+def test_30_characters_swap(pair):
+    """row 346: - menu strip shows Characters + the co-op tabs; a Characters swap (Impa) changes B's look on both games"""
+    was = None
+    with pair.setup():
+        shut_menus(pair)
+        facing(pair)
+    try:
+        to_characters_page(pair, "B")
+        snap(pair, 30, "characters-page-tabs")
+        pair.press("B", ["MINUS"])                                 # (test_chartab.leave_menu: MINUS shuts, 180 frames)
+        pair.step_both(180)
+        pair.until("B back in play after the - menu", lambda: pair.in_play(pair.state("B")), max_frames=600)
+        was = pair.flag_read("B", CHAR_FLAG).get("value")
+        snap(pair, 31, "characters-before-swap")
+        pair.flag("B", CHAR_FLAG, IMPA)
+        got = pair.flag_read("B", CHAR_FLAG).get("value")
+        pair.notes.append("B %s %s -> %s (asked %d)" % (CHAR_FLAG, was, got, IMPA))
+        pair.step_both(CHAR_WAIT)
+        snap(pair, 32, "characters-swap-impa")
+    finally:
+        try:
+            shut_menus(pair)
+            if was is not None and was != IMPA:
+                pair.flag("B", CHAR_FLAG, was)
+                pair.step_both(CHAR_WAIT)
+                snap(pair, 33, "characters-back")
+        except Exception as e:
+            pair.notes.append("characters way back: %s" % e)
+    done(pair)
